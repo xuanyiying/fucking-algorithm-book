@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 class ChapterInfo {
   final int number;
   final String name;
@@ -92,6 +94,19 @@ class RewriteResult {
 
 final _imgRe = RegExp(r'!\[([^\]]*)\]\(([^)]+)\)');
 
+// 仅解码 %XX 转义（按 UTF-8 还原多字节字符），未编码的中文/空格原样保留。
+// Uri.decodeFull 会对未编码中文抛异常，故不用。
+String _decodePercentEscapes(String s) {
+  return s.replaceAllMapped(RegExp('(?:%[0-9A-Fa-f]{2})+'), (m) {
+    final bytes = <int>[];
+    for (final e
+        in RegExp(r'%([0-9A-Fa-f]{2})').allMatches(m.group(0)!)) {
+      bytes.add(int.parse(e.group(1)!, radix: 16));
+    }
+    return utf8.decode(bytes, allowMalformed: true);
+  });
+}
+
 RewriteResult rewriteImages(String md) {
   final images = <String>{};
   final out = md.replaceAllMapped(_imgRe, (m) {
@@ -101,7 +116,7 @@ RewriteResult rewriteImages(String md) {
       return m.group(0)!;
     }
     if (!url.startsWith('../pictures/')) return m.group(0)!;
-    final rel = Uri.decodeFull(url.substring('../'.length));
+    final rel = _decodePercentEscapes(url.substring('../'.length));
     images.add(rel);
     return '![$alt](assets/$rel)';
   });
