@@ -33,4 +33,49 @@ void main() {
       expect(sorted, ['2.1-c.md', '2.2-b.md', '2.10-a.md', '2.13-d.md']);
     });
   });
+
+  group('cleanArticle', () {
+    const fixture = '''
+# 学习算法和刷题的框架思维
+
+
+<p align='center'>
+<a href="https://github.com/labuladong/fucking-algorithm"><img alt="GitHub" src="badge.png"></a>
+</p>
+相关推荐：
+  * [twoSum问题的核心思想](https://labuladong.gitbook.io/algo)
+  * [经典动态规划：高楼扔鸡蛋（进阶）](https://labuladong.gitbook.io/algo)
+
+---
+
+通知：如果本站对你学习算法有帮助，**请收藏网址**。
+多宣传原创作者是你唯一能做的。
+
+这是好久之前的一篇文章的修订版。
+
+## 一、数据结构的存储方式
+
+正文内容。''';
+
+    test('移除徽章/相关推荐/通知/标题，保留正文', () {
+      final cleaned = cleanArticle(fixture);
+      expect(cleaned, isNot(contains('<p align')));
+      expect(cleaned, isNot(contains('相关推荐')));
+      expect(cleaned, isNot(contains('通知：')));
+      expect(cleaned, isNot(contains('# 学习算法')));
+      expect(cleaned, isNot(contains('badge.png')));
+      expect(cleaned.startsWith('这是好久之前'), isTrue,
+          reason: '开头推广块与孤儿 --- 应被移除，正文直接开始');
+      expect(cleaned, contains('## 一、数据结构的存储方式'));
+      expect(cleaned, contains('正文内容。'));
+    });
+
+    test('无推广块的普通 markdown 原样保留', () {
+      const plain = '# 标题\n\n正文。\n\n## 小节\n内容\n';
+      final cleaned = cleanArticle(plain);
+      expect(cleaned, contains('正文。'));
+      expect(cleaned, isNot(contains('# 标题')));
+      expect(cleaned, contains('## 小节'));
+    });
+  });
 }

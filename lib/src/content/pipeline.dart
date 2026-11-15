@@ -34,3 +34,52 @@ List<String> sortArticleNames(List<String> names) {
   });
   return parsed.map((e) => e.$1).toList();
 }
+
+String cleanArticle(String raw) {
+  final lines = raw.split('\n');
+  final out = <String>[];
+  var i = 0;
+  var titleRemoved = false;
+  var removingNotice = false;
+  while (i < lines.length) {
+    final line = lines[i];
+    if (line.contains("<p align='center'") || line.contains('<p align="center"')) {
+      while (i < lines.length && !lines[i].contains('</p>')) {
+        i++;
+      }
+      i++;
+      continue;
+    }
+    if (RegExp(r'^相关推荐[：:]').hasMatch(line)) {
+      i++;
+      while (i < lines.length && RegExp(r'^\s*\*').hasMatch(lines[i])) {
+        i++;
+      }
+      continue;
+    }
+    if (RegExp(r'^通知[：:]').hasMatch(line)) {
+      removingNotice = true;
+      i++;
+      continue;
+    }
+    if (removingNotice) {
+      if (line.trim().isEmpty) removingNotice = false;
+      i++;
+      continue;
+    }
+    if (!titleRemoved && RegExp(r'^\s*# ').hasMatch(line)) {
+      titleRemoved = true;
+      i++;
+      continue;
+    }
+    out.add(line);
+    i++;
+  }
+  // 开头空行与孤儿分隔线（原相关推荐块后的 ---）
+  while (out.isNotEmpty &&
+      (out.first.trim().isEmpty ||
+          RegExp(r'^\s*(-{3,}|\*{3,}|_{3,})\s*$').hasMatch(out.first))) {
+    out.removeAt(0);
+  }
+  return out.join('\n');
+}
