@@ -101,7 +101,7 @@ RewriteResult rewriteImages(String md) {
       return m.group(0)!;
     }
     if (!url.startsWith('../pictures/')) return m.group(0)!;
-    final rel = Uri.decodeFullComponent(url.substring('../'.length));
+    final rel = Uri.decodeFull(url.substring('../'.length));
     images.add(rel);
     return '![$alt](assets/$rel)';
   });
