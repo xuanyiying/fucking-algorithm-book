@@ -83,3 +83,27 @@ String cleanArticle(String raw) {
   }
   return out.join('\n');
 }
+
+class RewriteResult {
+  final String markdown;
+  final Set<String> images; // 相对仓库根、已解码，如 pictures/正则/1.jpeg
+  const RewriteResult(this.markdown, this.images);
+}
+
+final _imgRe = RegExp(r'!\[([^\]]*)\]\(([^)]+)\)');
+
+RewriteResult rewriteImages(String md) {
+  final images = <String>{};
+  final out = md.replaceAllMapped(_imgRe, (m) {
+    final alt = m.group(1)!;
+    final url = m.group(2)!.trim();
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      return m.group(0)!;
+    }
+    if (!url.startsWith('../pictures/')) return m.group(0)!;
+    final rel = Uri.decodeFullComponent(url.substring('../'.length));
+    images.add(rel);
+    return '![$alt](assets/$rel)';
+  });
+  return RewriteResult(out, images);
+}

@@ -78,4 +78,34 @@ void main() {
       expect(cleaned, contains('## 小节'));
     });
   });
+
+  group('rewriteImages', () {
+    test('URL 编码路径解码并改写为 asset 路径', () {
+      final r = rewriteImages(
+          '![title](../pictures/%E6%9C%80%E9%95%BF%E9%80%92%E5%A2%9E%E5%AD%90%E5%BA%8F%E5%88%97/title.png)');
+      expect(r.markdown,
+          '![title](assets/pictures/最长递增子序列/title.png)');
+      expect(r.images, {'pictures/最长递增子序列/title.png'});
+    });
+    test('未编码中文路径', () {
+      final r = rewriteImages('![](../pictures/正则/1.jpeg)');
+      expect(r.markdown, '![](assets/pictures/正则/1.jpeg)');
+      expect(r.images, {'pictures/正则/1.jpeg'});
+    });
+    test('目录名含空格', () {
+      final r = rewriteImages('![](../pictures/4 键键盘/1.png)');
+      expect(r.markdown, '![](assets/pictures/4 键键盘/1.png)');
+      expect(r.images, {'pictures/4 键键盘/1.png'});
+    });
+    test('外链图片不动', () {
+      final r = rewriteImages('![](https://example.com/a.png)');
+      expect(r.markdown, '![](https://example.com/a.png)');
+      expect(r.images, isEmpty);
+    });
+    test('同一图片去重', () {
+      final r = rewriteImages(
+          '![](../pictures/a/1.png)\n\n![](../pictures/a/1.png)');
+      expect(r.images.length, 1);
+    });
+  });
 }
