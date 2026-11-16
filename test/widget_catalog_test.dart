@@ -52,6 +52,6 @@ void main() {
     expect(find.byIcon(Icons.check_circle), findsOneWidget);
     await tester.tap(find.text('动态规划框架'));
     await tester.pumpAndSettle();
-    expect(find.text('渲染将在后续任务实现'), findsOneWidget);
+    expect(find.textContaining('正文'), findsWidgets);
   });
 }
