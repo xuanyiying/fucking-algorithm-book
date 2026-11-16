@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../content/article_index.dart';
 import '../../data/library_notifier.dart';
@@ -34,10 +33,8 @@ class ChapterPage extends StatelessWidget {
               return {'read': read, 'marked': marked};
             }(),
             builder: (context, snap) {
-              final read =
-                  snap.data?['read'] as Map<String, bool>? ?? <String, bool>{};
-              final marked =
-                  snap.data?['marked'] as Map<String, bool>? ?? <String, bool>{};
+              final read = snap.data?['read'] ?? <String, bool>{};
+              final marked = snap.data?['marked'] ?? <String, bool>{};
               return Scaffold(
                 appBar: AppBar(title: Text(chapter.name)),
                 body: ListView(
