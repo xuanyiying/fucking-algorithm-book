@@ -21,6 +21,8 @@ public int fib(int n) { return n <= 1 ? n : fib(n-1) + fib(n-2); }
 ![图](assets/pictures/不存在/占位.png)
 
 [外部链接](https://example.com)
+
+${List.generate(60, (i) => '填充段落 $i，用于撑开滚动区域以触发自动已读。').join('\n\n')}
 ''',
 });
 
@@ -39,5 +41,29 @@ void main() {
     expect(find.textContaining('正文段落'), findsOneWidget);
     expect(find.textContaining('public int fib'), findsOneWidget);
     expect(find.byIcon(Icons.broken_image), findsOneWidget);
+  });
+
+  testWidgets('恢复上次滚动位置', (tester) async {
+    final store = FakeLibraryStore();
+    await store.saveProgress(articleId, 0.5, false);
+    await tester.pumpWidget(MaterialApp(home: makeReader(store)));
+    await tester.pumpAndSettle();
+    final controller = tester
+        .state<ReaderPageState>(find.byType(ReaderPage))
+        .scrollControllerForTest;
+    expect(controller.offset, greaterThan(0));
+  });
+
+  testWidgets('滚到底自动标记已读', (tester) async {
+    final store = FakeLibraryStore();
+    await tester.pumpWidget(MaterialApp(home: makeReader(store)));
+    await tester.pumpAndSettle();
+    final controller = tester
+        .state<ReaderPageState>(find.byType(ReaderPage))
+        .scrollControllerForTest;
+    controller.jumpTo(controller.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    final p = await store.getProgress(articleId);
+    expect(p!.isRead, isTrue);
   });
 }
