@@ -12,13 +12,13 @@ class SqfliteLibraryStore implements LibraryStore {
 
   @override
   Future<void> init() async {
+    final options = OpenDatabaseOptions(version: 1, onCreate: _onCreate);
     _db = inMemory
         ? await databaseFactory.openDatabase(inMemoryDatabasePath,
-            version: 1, onCreate: _onCreate)
+            options: options)
         : await databaseFactory.openDatabase(
             p.join(await databaseFactory.getDatabasesPath(), 'algo_book.db'),
-            version: 1,
-            onCreate: _onCreate,
+            options: options,
           );
   }
 
