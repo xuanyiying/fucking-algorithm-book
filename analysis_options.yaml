@@ -9,6 +9,12 @@
 # packages, and plugins designed to encourage good coding practices.
 include: package:flutter_lints/flutter.yaml
 
+analyzer:
+  errors:
+    # 非 ASCII asset 路径在 pubspec 中需百分号编码，分析器按字面名查文件会误报缺失；
+    # 实际构建与运行时加载均已验证正常，故忽略此诊断。
+    asset_does_not_exist: ignore
+
 linter:
   # The lint rules applied to this project can be customized in the
   # section below to disable rules from the `package:flutter_lints/flutter.yaml`
