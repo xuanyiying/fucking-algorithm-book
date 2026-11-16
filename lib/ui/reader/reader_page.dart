@@ -32,6 +32,7 @@ class ReaderPageState extends State<ReaderPage> {
   ReadProgress? _restoring;
   DateTime _lastSave = DateTime.fromMillisecondsSinceEpoch(0);
   bool _isRead = false;
+  bool _bookmarked = false;
 
   @visibleForTesting
   ScrollController get scrollControllerForTest => _controller;
@@ -53,11 +54,13 @@ class ReaderPageState extends State<ReaderPage> {
   Future<void> _load() async {
     final md = await loadArticleMd(widget.article.id, bundle: widget.bundle);
     final saved = await widget.store.getProgress(widget.article.id);
+    final bookmarked = await widget.store.isBookmarked(widget.article.id);
     if (!mounted) return;
     setState(() {
       _content = _generator.buildWidgets(md, config: _config);
       _restoring = saved;
       _isRead = saved?.isRead ?? false;
+      _bookmarked = bookmarked;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -97,10 +100,35 @@ class ReaderPageState extends State<ReaderPage> {
     super.dispose();
   }
 
+  Future<void> _showNotes() {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _NotesSheet(
+          store: widget.store,
+          notifier: widget.notifier,
+          articleId: widget.article.id),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.article.title)),
+      appBar: AppBar(
+        title: Text(widget.article.title),
+        actions: [
+          IconButton(
+            icon: Icon(_bookmarked ? Icons.bookmark : Icons.bookmark_border),
+            onPressed: () async {
+              await widget.store.toggleBookmark(widget.article.id);
+              if (!mounted) return;
+              setState(() => _bookmarked = !_bookmarked);
+              widget.notifier.bump();
+            },
+          ),
+          IconButton(icon: const Icon(Icons.note_add), onPressed: _showNotes),
+        ],
+      ),
       body: _content.isEmpty
           ? const Center(child: CircularProgressIndicator())
           : SelectionArea(
@@ -112,6 +140,97 @@ class ReaderPageState extends State<ReaderPage> {
                 ),
               ),
             ),
+    );
+  }
+}
+
+class _NotesSheet extends StatefulWidget {
+  final LibraryStore store;
+  final LibraryNotifier notifier;
+  final String articleId;
+  const _NotesSheet(
+      {required this.store, required this.notifier, required this.articleId});
+
+  @override
+  State<_NotesSheet> createState() => _NotesSheetState();
+}
+
+class _NotesSheetState extends State<_NotesSheet> {
+  final _controller = TextEditingController();
+  List<Note> _notes = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final notes = await widget.store.notesFor(widget.articleId);
+    if (!mounted) return;
+    setState(() => _notes = notes);
+  }
+
+  Future<void> _save() async {
+    final text = _controller.text.trim();
+    if (text.isEmpty) return;
+    await widget.store.addNote(widget.articleId, text);
+    widget.notifier.bump();
+    _controller.clear();
+    await _refresh();
+  }
+
+  Future<void> _delete(Note n) async {
+    await widget.store.deleteNote(n.id);
+    widget.notifier.bump();
+    await _refresh();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom + 16,
+          left: 16,
+          right: 16,
+          top: 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: _notes.isEmpty
+                ? const Padding(
+                    padding: EdgeInsets.all(8), child: Text('暂无笔记'))
+                : ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final n in _notes)
+                        ListTile(
+                          title: Text(n.content),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: () => _delete(n),
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+          Row(children: [
+            Expanded(
+                child: TextField(
+                    controller: _controller,
+                    decoration: const InputDecoration(hintText: '记点什么…'),
+                    autofocus: true)),
+            TextButton(onPressed: _save, child: const Text('保存')),
+          ]),
+        ],
+      ),
     );
   }
 }

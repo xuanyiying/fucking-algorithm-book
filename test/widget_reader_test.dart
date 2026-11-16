@@ -66,4 +66,26 @@ void main() {
     final p = await store.getProgress(articleId);
     expect(p!.isRead, isTrue);
   });
+
+  testWidgets('书签切换', (tester) async {
+    final store = FakeLibraryStore();
+    await tester.pumpWidget(MaterialApp(home: makeReader(store)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.bookmark_border));
+    await tester.pumpAndSettle();
+    expect(await store.isBookmarked(articleId), isTrue);
+    expect(find.byIcon(Icons.bookmark), findsOneWidget);
+  });
+
+  testWidgets('添加笔记', (tester) async {
+    final store = FakeLibraryStore();
+    await tester.pumpWidget(MaterialApp(home: makeReader(store)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.note_add));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '重点：遍历+访问');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect((await store.notesFor(articleId)).first.content, '重点：遍历+访问');
+  });
 }
