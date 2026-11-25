@@ -9,6 +9,9 @@ abstract class LibraryStore {
   Future<void> toggleBookmark(String articleId);
   Future<List<Bookmark>> bookmarks();
   Future<List<Note>> notesFor(String articleId);
+  Future<List<Note>> allNotes();
   Future<void> addNote(String articleId, String content);
   Future<void> deleteNote(int id);
+  Future<String?> getSetting(String key);
+  Future<void> setSetting(String key, String value);
 }

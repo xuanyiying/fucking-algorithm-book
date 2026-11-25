@@ -11,6 +11,7 @@ class FakeLibraryStore implements LibraryStore {
   final Map<String, ReadProgress> progress = {};
   final Set<String> bookmarkIds = {};
   final Map<int, Note> notes = {};
+  final Map<String, String> settings = {};
   var noteSeq = 1;
 
   @override
@@ -55,6 +56,10 @@ class FakeLibraryStore implements LibraryStore {
       notes.values.where((n) => n.articleId == articleId).toList();
 
   @override
+  Future<List<Note>> allNotes() async =>
+      notes.values.toList().reversed.toList();
+
+  @override
   Future<void> addNote(String articleId, String content) async {
     notes[noteSeq] =
         Note(noteSeq++, articleId, content, DateTime.now().millisecondsSinceEpoch);
@@ -62,6 +67,14 @@ class FakeLibraryStore implements LibraryStore {
 
   @override
   Future<void> deleteNote(int id) async => notes.remove(id);
+
+  @override
+  Future<String?> getSetting(String key) async => settings[key];
+
+  @override
+  Future<void> setSetting(String key, String value) async {
+    settings[key] = value;
+  }
 }
 
 class FakeIndexBundle extends CachingAssetBundle {

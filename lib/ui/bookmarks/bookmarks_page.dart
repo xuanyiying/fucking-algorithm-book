@@ -4,17 +4,20 @@ import '../../content/article_index.dart';
 import '../../data/library_notifier.dart';
 import '../../data/library_store.dart';
 import '../../data/models.dart';
+import '../../data/settings_notifier.dart';
 import '../reader/reader_page.dart';
 
 class BookmarksPage extends StatelessWidget {
   final LibraryStore store;
   final LibraryNotifier notifier;
   final AssetBundle bundle;
+  final SettingsNotifier? settings;
   const BookmarksPage(
       {super.key,
       required this.store,
       required this.notifier,
-      required this.bundle});
+      required this.bundle,
+      this.settings});
 
   void _open(BuildContext context, Article article) {
     Navigator.of(context).push(MaterialPageRoute(
@@ -22,7 +25,8 @@ class BookmarksPage extends StatelessWidget {
             article: article,
             bundle: bundle,
             store: store,
-            notifier: notifier)));
+            notifier: notifier,
+            settings: settings)));
   }
 
   @override
@@ -47,6 +51,14 @@ class BookmarksPage extends StatelessWidget {
                 return null;
               }
 
+              final bookmarkedIds = marks.map((b) => b.articleId).toSet();
+              // 未加书签但有笔记的文章也要展示，否则笔记会“消失”
+              final noteOnlyIds = notes
+                  .map((n) => n.articleId)
+                  .where((id) => !bookmarkedIds.contains(id))
+                  .toSet();
+              final groupIds = [...bookmarkedIds, ...noteOnlyIds];
+
               return ListView(children: [
                 const Padding(
                   padding: EdgeInsets.all(16),
@@ -54,19 +66,22 @@ class BookmarksPage extends StatelessWidget {
                       style:
                           TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                 ),
-                if (marks.isEmpty)
+                if (groupIds.isEmpty)
                   const Padding(
                       padding: EdgeInsets.symmetric(horizontal: 16),
-                      child: Text('暂无书签')),
-                for (final b in marks)
-                  if (find(b.articleId) case final article?) ...[
+                      child: Text('暂无书签与笔记')),
+                for (final id in groupIds)
+                  if (find(id) case final article?) ...[
                     ListTile(
-                      leading: const Icon(Icons.bookmark, size: 20),
+                      leading: Icon(
+                          bookmarkedIds.contains(id)
+                              ? Icons.bookmark
+                              : Icons.sticky_note_2_outlined,
+                          size: 20),
                       title: Text(article.title),
                       onTap: () => _open(context, article),
                     ),
-                    for (final n
-                        in notes.where((n) => n.articleId == b.articleId))
+                    for (final n in notes.where((n) => n.articleId == id))
                       ListTile(
                         title: Text(n.content),
                         trailing: IconButton(
@@ -86,13 +101,6 @@ class BookmarksPage extends StatelessWidget {
   Future<List<dynamic>> _loadAll() => Future.wait([
         loadChapters(bundle: bundle),
         store.bookmarks(),
-        () async {
-          final marks = await store.bookmarks();
-          final all = <Note>[];
-          for (final b in marks) {
-            all.addAll(await store.notesFor(b.articleId));
-          }
-          return all;
-        }(),
+        store.allNotes(),
       ]);
 }

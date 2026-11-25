@@ -12,7 +12,8 @@ class SqfliteLibraryStore implements LibraryStore {
 
   @override
   Future<void> init() async {
-    final options = OpenDatabaseOptions(version: 1, onCreate: _onCreate);
+    final options = OpenDatabaseOptions(
+        version: 2, onCreate: _onCreate, onUpgrade: _onUpgrade);
     _db = inMemory
         ? await databaseFactory.openDatabase(inMemoryDatabasePath,
             options: options)
@@ -21,6 +22,12 @@ class SqfliteLibraryStore implements LibraryStore {
             options: options,
           );
   }
+
+  static const _settingsTable = '''
+      CREATE TABLE settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      )''';
 
   Future<void> _onCreate(Database db, int version) async {
     await db.execute('''
@@ -42,6 +49,11 @@ class SqfliteLibraryStore implements LibraryStore {
         content TEXT NOT NULL,
         created_at INTEGER NOT NULL
       )''');
+    await db.execute(_settingsTable);
+  }
+
+  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) await db.execute(_settingsTable);
   }
 
   Database get _d => _db!;
@@ -128,6 +140,16 @@ class SqfliteLibraryStore implements LibraryStore {
   }
 
   @override
+  Future<List<Note>> allNotes() async {
+    if (_db == null) return const [];
+    final rows = await _d.query('notes', orderBy: 'id DESC');
+    return rows
+        .map((r) => Note(r['id'] as int, r['article_id'] as String,
+            r['content'] as String, r['created_at'] as int))
+        .toList();
+  }
+
+  @override
   Future<void> addNote(String articleId, String content) async {
     if (_db == null) return;
     await _d.insert('notes', {
@@ -141,5 +163,20 @@ class SqfliteLibraryStore implements LibraryStore {
   Future<void> deleteNote(int id) async {
     if (_db == null) return;
     await _d.delete('notes', where: 'id = ?', whereArgs: [id]);
+  }
+
+  @override
+  Future<String?> getSetting(String key) async {
+    if (_db == null) return null;
+    final rows = await _d
+        .query('settings', where: 'key = ?', whereArgs: [key], limit: 1);
+    return rows.isEmpty ? null : rows.first['value'] as String;
+  }
+
+  @override
+  Future<void> setSetting(String key, String value) async {
+    if (_db == null) return;
+    await _d.insert('settings', {'key': key, 'value': value},
+        conflictAlgorithm: ConflictAlgorithm.replace);
   }
 }

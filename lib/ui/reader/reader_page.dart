@@ -1,32 +1,44 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_highlight/themes/a11y-light.dart';
+import 'package:flutter/services.dart';
+import 'package:markdown/markdown.dart' as m;
 import 'package:markdown_widget/markdown_widget.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../content/article_index.dart';
+import '../../content/search_index.dart';
 import '../../data/library_notifier.dart';
 import '../../data/library_store.dart';
 import '../../data/models.dart';
+import '../../data/settings_notifier.dart';
+import '../settings/settings_sheet.dart';
 
 class ReaderPage extends StatefulWidget {
   final Article article;
   final AssetBundle bundle;
   final LibraryStore store;
   final LibraryNotifier notifier;
-  const ReaderPage(
-      {super.key,
-      required this.article,
-      required this.bundle,
-      required this.store,
-      required this.notifier});
+  final SettingsNotifier? settings;
+  final String? highlightQuery;
+  const ReaderPage({
+    super.key,
+    required this.article,
+    required this.bundle,
+    required this.store,
+    required this.notifier,
+    this.settings,
+    this.highlightQuery,
+  });
 
   @override
   State<ReaderPage> createState() => ReaderPageState();
 }
 
 class ReaderPageState extends State<ReaderPage> {
-  late MarkdownGenerator _generator;
+  String? _md;
   List<Widget> _content = const [];
+  Brightness? _brightness;
+  Article? _prev;
+  Article? _next;
 
   final _controller = ScrollController();
   ReadProgress? _restoring;
@@ -37,30 +49,100 @@ class ReaderPageState extends State<ReaderPage> {
   @visibleForTesting
   ScrollController get scrollControllerForTest => _controller;
 
-  MarkdownConfig get _config => MarkdownConfig(configs: [
-        PreConfig(theme: a11yLightTheme),
-        LinkConfig(
-            onTap: (url) =>
-                launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication)),
-      ]);
-
   @override
   void initState() {
     super.initState();
-    _generator = MarkdownGenerator();
     _load();
+  }
+
+  MarkdownConfig _configFor(Brightness brightness) {
+    final dark = brightness == Brightness.dark;
+    final pre = (dark ? PreConfig.darkConfig : const PreConfig()).copy(
+      wrapper: _codeWrapper,
+    );
+    return MarkdownConfig(
+      configs: [
+        pre,
+        LinkConfig(
+          onTap: (url) =>
+              launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+        ),
+        if (dark) ...[
+          HrConfig.darkConfig,
+          H1Config.darkConfig,
+          H2Config.darkConfig,
+          H3Config.darkConfig,
+          H4Config.darkConfig,
+          H5Config.darkConfig,
+          H6Config.darkConfig,
+          PConfig.darkConfig,
+          CodeConfig.darkConfig,
+          BlockquoteConfig.darkConfig,
+        ],
+      ],
+    );
+  }
+
+  Widget _codeWrapper(Widget child, String text, String language) {
+    return Stack(
+      children: [
+        child,
+        Positioned(
+          top: 0,
+          right: 0,
+          child: IconButton(
+            icon: const Icon(Icons.copy, size: 18),
+            tooltip: '复制代码',
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: text));
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(const SnackBar(content: Text('已复制')));
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _rebuildContent() {
+    final brightness = Theme.of(context).brightness;
+    _brightness = brightness;
+    final query = widget.highlightQuery;
+    final TextNodeGenerator? textGenerator = query == null || query.isEmpty
+        ? null
+        : (node, config, visitor) {
+            if (node is! m.Text) return null;
+            return _HighlightTextNode(
+              text: node.text,
+              query: query,
+              color: Theme.of(context).colorScheme.tertiaryContainer,
+              style: config.p.textStyle,
+            );
+          };
+    _content = _buildMarkdownWidgets(
+      _md!,
+      config: _configFor(brightness),
+      textGenerator: textGenerator,
+    );
   }
 
   Future<void> _load() async {
     final md = await loadArticleMd(widget.article.id, bundle: widget.bundle);
     final saved = await widget.store.getProgress(widget.article.id);
     final bookmarked = await widget.store.isBookmarked(widget.article.id);
+    final chapters = await loadChapters(bundle: widget.bundle);
     if (!mounted) return;
+    final all = [for (final c in chapters) ...c.articles];
+    final idx = all.indexWhere((a) => a.id == widget.article.id);
     setState(() {
-      _content = _generator.buildWidgets(md, config: _config);
+      _md = md;
+      _rebuildContent();
       _restoring = saved;
       _isRead = saved?.isRead ?? false;
       _bookmarked = bookmarked;
+      _prev = idx > 0 ? all[idx - 1] : null;
+      _next = idx >= 0 && idx < all.length - 1 ? all[idx + 1] : null;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -71,6 +153,15 @@ class ReaderPageState extends State<ReaderPage> {
       }
       _controller.addListener(_onScroll);
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final brightness = Theme.of(context).brightness;
+    if (_md != null && _brightness != brightness) {
+      setState(_rebuildContent);
+    }
   }
 
   void _onScroll() {
@@ -105,14 +196,52 @@ class ReaderPageState extends State<ReaderPage> {
       context: context,
       isScrollControlled: true,
       builder: (_) => _NotesSheet(
+        store: widget.store,
+        notifier: widget.notifier,
+        articleId: widget.article.id,
+      ),
+    );
+  }
+
+  void _openSibling(Article article) {
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => ReaderPage(
+          article: article,
+          bundle: widget.bundle,
           store: widget.store,
           notifier: widget.notifier,
-          articleId: widget.article.id),
+          settings: widget.settings,
+        ),
+      ),
+    );
+  }
+
+  Widget _readerBody(SettingsNotifier? settings) {
+    Widget scaled(double scale) => MediaQuery(
+      data: MediaQuery.of(
+        context,
+      ).copyWith(textScaler: TextScaler.linear(scale)),
+      child: SelectionArea(
+        child: SingleChildScrollView(
+          controller: _controller,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: _content,
+          ),
+        ),
+      ),
+    );
+    if (settings == null) return scaled(1.0);
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) => scaled(settings.fontScale),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final settings = widget.settings;
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.article.title),
@@ -127,19 +256,234 @@ class ReaderPageState extends State<ReaderPage> {
             },
           ),
           IconButton(icon: const Icon(Icons.note_add), onPressed: _showNotes),
+          if (settings != null)
+            IconButton(
+              icon: const Icon(Icons.text_fields),
+              tooltip: '阅读设置',
+              onPressed: () => showSettingsSheet(context, settings),
+            ),
         ],
       ),
       body: _content.isEmpty
           ? const Center(child: CircularProgressIndicator())
-          : SelectionArea(
-              child: SingleChildScrollView(
-                controller: _controller,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: _content,
-                ),
+          : _readerBody(settings),
+      bottomNavigationBar: _prev == null && _next == null
+          ? null
+          : SafeArea(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.chevron_left),
+                      label: const Text('上一篇'),
+                      onPressed: _prev == null
+                          ? null
+                          : () => _openSibling(_prev!),
+                    ),
+                  ),
+                  Expanded(
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.chevron_right),
+                      label: const Text('下一篇'),
+                      onPressed: _next == null
+                          ? null
+                          : () => _openSibling(_next!),
+                    ),
+                  ),
+                ],
               ),
             ),
+    );
+  }
+}
+
+List<Widget> _buildMarkdownWidgets(
+  String data, {
+  required MarkdownConfig config,
+  TextNodeGenerator? textGenerator,
+}) {
+  final document = m.Document(
+    extensionSet: m.ExtensionSet.gitHubFlavored,
+    encodeHtml: false,
+  );
+  final nodes = document.parseLines(
+    data.split(WidgetVisitor.defaultSplitRegExp),
+  );
+  final spans = WidgetVisitor(
+    config: config,
+    textGenerator: textGenerator,
+  ).visit(nodes);
+  const margin = EdgeInsets.symmetric(vertical: 8);
+  final widgets = <Widget>[];
+  for (var i = 0; i < spans.length;) {
+    final codeGroup = _takeCodeTabGroup(spans, i);
+    if (codeGroup != null) {
+      widgets.add(
+        Padding(
+          padding: margin,
+          child: _CodeTabs(blocks: codeGroup),
+        ),
+      );
+      i += codeGroup.length;
+      continue;
+    }
+    final span = spans[i++];
+    widgets.add(Padding(padding: margin, child: Text.rich(span.build())));
+  }
+  return widgets;
+}
+
+List<CodeBlockNode>? _takeCodeTabGroup(List<SpanNode> spans, int start) {
+  final first = _unwrapCodeBlock(spans[start]);
+  if (first is! CodeBlockNode) return null;
+  final firstLanguage = _codeLanguage(first);
+  if (firstLanguage.isEmpty) return null;
+
+  final blocks = <CodeBlockNode>[first];
+  final languages = <String>{firstLanguage};
+  for (var i = start + 1; i < spans.length; i++) {
+    final node = _unwrapCodeBlock(spans[i]);
+    if (node is! CodeBlockNode) break;
+    final language = _codeLanguage(node);
+    if (language.isEmpty || !languages.add(language)) break;
+    blocks.add(node);
+  }
+  return blocks.length > 1 ? blocks : null;
+}
+
+SpanNode _unwrapCodeBlock(SpanNode span) {
+  if (span is ConcreteElementNode &&
+      span.children.length == 1 &&
+      span.children.first is CodeBlockNode) {
+    return span.children.first;
+  }
+  return span;
+}
+
+String _codeLanguage(CodeBlockNode node) {
+  final children = node.element.children;
+  if (children == null || children.isEmpty) return '';
+  final code = children.first;
+  if (code is! m.Element) return '';
+  final className = code.attributes['class'] ?? '';
+  final match = RegExp(r'(?:^|\s)language-([^\s]+)').firstMatch(className);
+  return _normalizeLanguage(match?.group(1) ?? '');
+}
+
+String _normalizeLanguage(String language) {
+  final value = language.toLowerCase().trim();
+  return switch (value) {
+    'py' => 'python',
+    'js' => 'javascript',
+    'ts' => 'typescript',
+    'golang' => 'go',
+    'c++' => 'cpp',
+    'c#' => 'csharp',
+    'shell' || 'sh' => 'bash',
+    'yml' => 'yaml',
+    _ => value,
+  };
+}
+
+String _languageLabel(String language) => switch (language) {
+  'java' => 'Java',
+  'python' => 'Python',
+  'go' => 'Go',
+  'javascript' => 'JavaScript',
+  'typescript' => 'TypeScript',
+  'c' => 'C',
+  'cpp' => 'C++',
+  'csharp' => 'C#',
+  'kotlin' => 'Kotlin',
+  'rust' => 'Rust',
+  'swift' => 'Swift',
+  'dart' => 'Dart',
+  'ruby' => 'Ruby',
+  'php' => 'PHP',
+  'sql' => 'SQL',
+  'bash' || 'shell' || 'sh' => 'Shell',
+  'json' => 'JSON',
+  'yaml' || 'yml' => 'YAML',
+  'html' => 'HTML',
+  'css' => 'CSS',
+  '' => 'Code',
+  _ => '${language[0].toUpperCase()}${language.substring(1)}',
+};
+
+class _CodeTabs extends StatefulWidget {
+  final List<CodeBlockNode> blocks;
+
+  const _CodeTabs({required this.blocks});
+
+  @override
+  State<_CodeTabs> createState() => _CodeTabsState();
+}
+
+class _CodeTabsState extends State<_CodeTabs>
+    with SingleTickerProviderStateMixin {
+  late final TabController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TabController(length: widget.blocks.length, vsync: this);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TabBar(
+          controller: _controller,
+          isScrollable: true,
+          onTap: (_) => setState(() {}),
+          tabs: [
+            for (final block in widget.blocks)
+              Tab(text: _languageLabel(_codeLanguage(block))),
+          ],
+        ),
+        _buildCode(widget.blocks[_controller.index]),
+      ],
+    );
+  }
+
+  Widget _buildCode(CodeBlockNode block) {
+    final span = block.build();
+    return span is WidgetSpan ? span.child : Text.rich(span);
+  }
+}
+
+class _HighlightTextNode extends SpanNode {
+  final String text;
+  final String query;
+  final Color color;
+  _HighlightTextNode({
+    required this.text,
+    required this.query,
+    required this.color,
+    TextStyle? style,
+  }) {
+    this.style = style ?? const TextStyle();
+  }
+
+  @override
+  InlineSpan build() {
+    final base = style?.merge(parentStyle) ?? const TextStyle();
+    return TextSpan(
+      children: [
+        for (final (segment, match) in querySegments(text, query))
+          TextSpan(
+            text: segment,
+            style: match ? base.copyWith(backgroundColor: color) : base,
+          ),
+      ],
     );
   }
 }
@@ -148,8 +492,11 @@ class _NotesSheet extends StatefulWidget {
   final LibraryStore store;
   final LibraryNotifier notifier;
   final String articleId;
-  const _NotesSheet(
-      {required this.store, required this.notifier, required this.articleId});
+  const _NotesSheet({
+    required this.store,
+    required this.notifier,
+    required this.articleId,
+  });
 
   @override
   State<_NotesSheet> createState() => _NotesSheetState();
@@ -196,17 +543,17 @@ class _NotesSheetState extends State<_NotesSheet> {
   Widget build(BuildContext context) {
     return Padding(
       padding: EdgeInsets.only(
-          bottom: MediaQuery.of(context).viewInsets.bottom + 16,
-          left: 16,
-          right: 16,
-          top: 16),
+        bottom: MediaQuery.of(context).viewInsets.bottom + 16,
+        left: 16,
+        right: 16,
+        top: 16,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Flexible(
             child: _notes.isEmpty
-                ? const Padding(
-                    padding: EdgeInsets.all(8), child: Text('暂无笔记'))
+                ? const Padding(padding: EdgeInsets.all(8), child: Text('暂无笔记'))
                 : ListView(
                     shrinkWrap: true,
                     children: [
@@ -221,14 +568,18 @@ class _NotesSheetState extends State<_NotesSheet> {
                     ],
                   ),
           ),
-          Row(children: [
-            Expanded(
+          Row(
+            children: [
+              Expanded(
                 child: TextField(
-                    controller: _controller,
-                    decoration: const InputDecoration(hintText: '记点什么…'),
-                    autofocus: true)),
-            TextButton(onPressed: _save, child: const Text('保存')),
-          ]),
+                  controller: _controller,
+                  decoration: const InputDecoration(hintText: '记点什么…'),
+                  autofocus: true,
+                ),
+              ),
+              TextButton(onPressed: _save, child: const Text('保存')),
+            ],
+          ),
         ],
       ),
     );

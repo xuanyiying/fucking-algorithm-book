@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../content/article_index.dart';
 import '../../data/library_notifier.dart';
 import '../../data/library_store.dart';
+import '../../data/settings_notifier.dart';
 import '../reader/reader_page.dart';
 
 class ChapterPage extends StatelessWidget {
@@ -10,12 +11,14 @@ class ChapterPage extends StatelessWidget {
   final AssetBundle bundle;
   final LibraryStore store;
   final LibraryNotifier notifier;
+  final SettingsNotifier? settings;
   const ChapterPage(
       {super.key,
       required this.chapter,
       required this.bundle,
       required this.store,
-      required this.notifier});
+      required this.notifier,
+      this.settings});
 
   @override
   Widget build(BuildContext context) {
@@ -56,7 +59,8 @@ class ChapterPage extends StatelessWidget {
                                     article: a,
                                     bundle: bundle,
                                     store: store,
-                                    notifier: notifier))),
+                                    notifier: notifier,
+                                    settings: settings))),
                       ),
                   ],
                 ),
