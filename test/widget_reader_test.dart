@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -193,6 +195,63 @@ void main() {
     expect(find.textContaining('javaVersion'), findsNothing);
     expect(find.textContaining('python_version'), findsNothing);
     expect(find.textContaining('goVersion'), findsOneWidget);
+  });
+
+  testWidgets('真实文章的不同语言实现通过 Tab 切换', (tester) async {
+    const primeArticleId = '第5章-高频面试系列/5.1-如何高效寻找素数.md';
+    final bundle = FakeIndexBundle({
+      'assets/content/index.json': testIndexRaw,
+      'assets/content/$articleId':
+          File('assets/content/$primeArticleId').readAsStringSync(),
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ReaderPage(
+          article: const Article(1, '如何高效寻找素数', articleId),
+          bundle: bundle,
+          store: FakeLibraryStore(),
+          notifier: LibraryNotifier(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(TabBar), findsOneWidget);
+    expect(find.text('Java'), findsOneWidget);
+    expect(find.text('C++'), findsOneWidget);
+    expect(find.textContaining('class Solution'), findsNothing);
+
+    await tester.ensureVisible(find.text('C++'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('C++'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('class Solution'), findsOneWidget);
+    expect(tester.widget<TabBar>(find.byType(TabBar)).controller!.index, 1);
+  });
+
+  testWidgets('动态规划文章保留多语言实现 Tab', (tester) async {
+    const dpArticleId = '第1章-核心套路篇/1.2-动态规划解题套路框架.md';
+    final bundle = FakeIndexBundle({
+      'assets/content/index.json': testIndexRaw,
+      'assets/content/$articleId': File('assets/content/$dpArticleId').readAsStringSync(),
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ReaderPage(
+          article: const Article(1, '动态规划解题套路框架', articleId),
+          bundle: bundle,
+          store: FakeLibraryStore(),
+          notifier: LibraryNotifier(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(TabBar), findsWidgets);
+    expect(find.text('Java'), findsWidgets);
+    expect(find.text('Python'), findsWidgets);
+    expect(find.text('C++'), findsWidgets);
   });
 
   testWidgets('相邻同语言代码块保持独立展示', (tester) async {
